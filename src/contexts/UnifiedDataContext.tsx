@@ -6,9 +6,12 @@ import {
   updateDoc, 
   deleteDoc, 
   doc, 
-  serverTimestamp
+  serverTimestamp,
+  query,
+  where // ✅ query અને where ઉમેર્યા
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { useAuth } from './AuthContext'; 
 import { 
   COLLECTIONS, 
   CollectionName, 
@@ -33,7 +36,6 @@ const initialUnifiedData: UnifiedData = {
     services: [],
     logs: []
   },
-  
   views: {
     customers: [],
     products: [],
@@ -42,7 +44,6 @@ const initialUnifiedData: UnifiedData = {
     reminders: [],
     activityLogs: []
   },
-  
   stats: {
     totalCustomers: 0,
     totalProducts: 0,
@@ -53,7 +54,6 @@ const initialUnifiedData: UnifiedData = {
     expiringThisMonth: 0,
     pendingServices: 0
   },
-  
   meta: {
     lastUpdated: null,
     isOnline: true,
@@ -70,6 +70,7 @@ interface UnifiedDataProviderProps {
 }
 
 const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) => {
+  const { user } = useAuth(); 
   const [unifiedData, setUnifiedData] = useState<UnifiedData>(initialUnifiedData);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<any>(null);
@@ -202,16 +203,23 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
 
   // ==================== LOAD DATA FROM FIREBASE ====================
   const loadAllData = useCallback(async () => {
-    // Prevent multiple simultaneous loads
-    if (loading) {
-      console.log('⏳ Already loading data, skipping...');
+    // જો યુઝર લોગિન નથી, તો ડેટા લોડ કરવાની જરૂર નથી
+    if (!user) {
+      console.log('⏳ User not logged in, skipping data fetch...');
       return;
     }
     
     try {
       setLoading(true);
-      console.log('📦 Fetching data from Firebase...');
+      console.log('📦 Fetching data for user:', user.uid);
       
+      // ✅ ફક્ત લોગિન થયેલા યુઝરનો ડેટા લાવવા માટે query બનાવી
+      const customersQuery = query(collection(db, COLLECTIONS.CUSTOMERS), where("created_by", "==", user.uid));
+      const productsQuery = query(collection(db, COLLECTIONS.PRODUCTS), where("created_by", "==", user.uid));
+      const mappingsQuery = query(collection(db, COLLECTIONS.MAPPINGS), where("created_by", "==", user.uid));
+      const servicesQuery = query(collection(db, COLLECTIONS.SERVICES), where("created_by", "==", user.uid));
+      const logsQuery = query(collection(db, COLLECTIONS.LOGS), where("created_by", "==", user.uid));
+
       const [
         customersSnapshot,
         productsSnapshot,
@@ -219,11 +227,11 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
         servicesSnapshot,
         logsSnapshot
       ] = await Promise.all([
-        getDocs(collection(db, COLLECTIONS.CUSTOMERS)),
-        getDocs(collection(db, COLLECTIONS.PRODUCTS)),
-        getDocs(collection(db, COLLECTIONS.MAPPINGS)),
-        getDocs(collection(db, COLLECTIONS.SERVICES)),
-        getDocs(collection(db, COLLECTIONS.LOGS))
+        getDocs(customersQuery),
+        getDocs(productsQuery),
+        getDocs(mappingsQuery),
+        getDocs(servicesQuery),
+        getDocs(logsQuery)
       ]);
       
       console.log('✅ Data fetched successfully');
@@ -287,27 +295,28 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
     } finally {
       setLoading(false);
     }
-  }, [loading, processData]);
+  }, [user, processData]); // ✅ `loading` ને ડિપેન્ડન્સીમાંથી કાઢી નાખ્યું (લૂપ ફિક્સ કરવા)
 
   // ==================== LOAD ON MOUNT AND REFRESH TRIGGER ====================
   useEffect(() => {
-    loadAllData();
-  }, [refreshTrigger]); // Add refreshTrigger to dependencies
+    if (user) {
+      loadAllData();
+    }
+  }, [user, refreshTrigger, loadAllData]);
 
   // ==================== ADD ITEM ====================
   const addItem = useCallback(async (collectionName: CollectionName, itemData: any): Promise<ApiResponse> => {
     try {
-      setLoading(true); // Show loading state
+      setLoading(true);
       
       const docRef = await addDoc(collection(db, collectionName), {
         ...itemData,
+        created_by: user?.uid, // ✅ ડેટા કોણે બનાવ્યો તે સેવ કરો
         created_at: serverTimestamp(),
         updated_at: serverTimestamp()
       });
       
       console.log(`✅ Added document to ${collectionName} with ID: ${docRef.id}`);
-      
-      // Trigger refresh by incrementing refreshTrigger
       setRefreshTrigger(prev => prev + 1);
       
       return { 
@@ -324,7 +333,7 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
         message: `Add failed: ${error.message}`
       };
     }
-  }, []);
+  }, [user]);
 
   // ==================== UPDATE ITEM ====================
   const updateItem = useCallback(async (collectionName: CollectionName, id: string, updates: any): Promise<ApiResponse> => {
@@ -338,8 +347,6 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       });
       
       console.log(`✅ Updated document in ${collectionName} with ID: ${id}`);
-      
-      // Trigger refresh by incrementing refreshTrigger
       setRefreshTrigger(prev => prev + 1);
       
       return { success: true, message: 'Updated successfully' };
@@ -359,8 +366,6 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       await deleteDoc(docRef);
       
       console.log(`✅ Deleted document from ${collectionName} with ID: ${id}`);
-      
-      // Trigger refresh by incrementing refreshTrigger
       setRefreshTrigger(prev => prev + 1);
       
       return { success: true, message: 'Deleted successfully' };

@@ -10,8 +10,7 @@ import {
   deleteDoc,
   doc,
   query,
-  orderBy,
-  where, // ✅ where ઉમેર્યું
+  where, // ✅ where is imported
 } from 'firebase/firestore';
 import MainLayout from '../components/layouts/MainLayout';
 
@@ -138,22 +137,26 @@ const PucPage = () => {
 
   // ── Load records ────────────────────────────────────────────────
   const loadRecords = async () => {
-    if (!user) return; // ✅ યુઝર લોગિન નથી તો ડેટા લોડ ના કરો
+    if (!user) return; 
 
     setLoading(true);
     try {
-      // ✅ ફક્ત લોગિન થયેલા યુઝરનો ડેટા લાવવા માટે query બનાવી
+      // ✅ Removed orderBy to prevent Index error, filtering only by user
       const q = query(
         collection(db, 'puc'),
-        where("createdBy", "==", user.uid), // ⬅️ અહીં ફિલ્ટર ઉમેર્યું
-        orderBy('expiryDate', 'asc')
+        where("createdBy", "==", user.uid) 
       );
       
       const snap = await getDocs(q);
-      setRecords(snap.docs.map(d => ({ id: d.id, ...d.data() } as PucRecord)));
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as PucRecord));
+      
+      // ✅ Sort in code instead of Firebase
+      data.sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
+      
+      setRecords(data);
     } catch (err) {
       console.error('Error loading PUC records:', err);
-      showMessage('error', '❌ PUC records load karvama error aavyo.');
+      showMessage('error', '❌ Failed to load PUC records.');
     } finally {
       setLoading(false);
     }
@@ -161,7 +164,7 @@ const PucPage = () => {
 
   useEffect(() => {
     loadRecords();
-  }, [user]); // ✅ user ને ડિપેન્ડન્સીમાં ઉમેર્યો
+  }, [user]);
 
   // ── Stats ───────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -263,15 +266,15 @@ const PucPage = () => {
     if (!user) return;
 
     if (!form.customerName.trim() || !form.vehicleNumber.trim() || !form.phone.trim()) {
-      showMessage('error', '⚠️ Name, phone ane vehicle number jaruri che.');
+      showMessage('error', '⚠️ Name, phone and vehicle number are required.');
       return;
     }
     if (!form.issueDate || !form.expiryDate) {
-      showMessage('error', '⚠️ Issue date ane expiry date jaruri che.');
+      showMessage('error', '⚠️ Issue date and expiry date are required.');
       return;
     }
     if (form.expiryDate < form.issueDate) {
-      showMessage('error', '⚠️ Expiry date issue date karta pehla na hoy.');
+      showMessage('error', '⚠️ Expiry date cannot be before issue date.');
       return;
     }
 
@@ -295,35 +298,35 @@ const PucPage = () => {
 
       if (editingId) {
         await updateDoc(doc(db, 'puc', editingId), payload);
-        showMessage('success', isRenewal ? '✅ PUC renew thayu!' : '✅ PUC record update thayo!');
+        showMessage('success', isRenewal ? '✅ PUC renewed successfully!' : '✅ PUC record updated!');
       } else {
         await addDoc(collection(db, 'puc'), {
           ...payload,
           createdAt: new Date().toISOString(),
-          createdBy: user.uid, // ✅ ડેટા કોણે બનાવ્યો તે સેવ કરો
+          createdBy: user.uid, 
         });
-        showMessage('success', '✅ PUC record add thayo!');
+        showMessage('success', '✅ PUC record added successfully!');
       }
 
       closeModal();
       loadRecords();
     } catch (err) {
       console.error('Error saving PUC:', err);
-      showMessage('error', '❌ Save karvama error aavyo.');
+      showMessage('error', '❌ Error saving record.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (r: PucRecord) => {
-    if (!window.confirm(`"${r.vehicleNumber}" nu PUC record delete karvu che?`)) return;
+    if (!window.confirm(`Are you sure you want to delete the PUC record for "${r.vehicleNumber}"?`)) return;
     try {
       await deleteDoc(doc(db, 'puc', r.id));
-      showMessage('success', '✅ Record delete thayo!');
+      showMessage('success', '✅ Record deleted successfully!');
       loadRecords();
     } catch (err) {
       console.error('Error deleting PUC:', err);
-      showMessage('error', '❌ Delete karvama error aavyo.');
+      showMessage('error', '❌ Error deleting record.');
     }
   };
 

@@ -10,8 +10,7 @@ import {
   deleteDoc,
   doc,
   query,
-  orderBy,
-  where, // ✅ where ઉમેર્યું
+  where, // ✅ where is imported
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import MainLayout from '../components/layouts/MainLayout';
@@ -189,7 +188,7 @@ const CompanyField = ({
           if (e.key === 'Enter' && open) { e.preventDefault(); setOpen(false); }
         }}
         className={inputClass}
-        placeholder="Company nu naam lakho ke select karo"
+        placeholder="Type or select company name"
         autoComplete="off"
         required
       />
@@ -240,22 +239,26 @@ const InsurancePage = () => {
 
   // ── Load records ────────────────────────────────────────────────
   const loadRecords = async () => {
-    if (!user) return; // ✅ યુઝર લોગિન નથી તો ડેટા લોડ ના કરો
+    if (!user) return; 
 
     setLoading(true);
     try {
-      // ✅ ફક્ત લોગિન થયેલા યુઝરનો ડેટા લાવવા માટે query બનાવી
+      // ✅ Removed orderBy to prevent Index error, filtering only by user
       const q = query(
         collection(db, 'insurance'),
-        where("createdBy", "==", user.uid), // ⬅️ અહીં ફિલ્ટર ઉમેર્યું
-        orderBy('expiryDate', 'asc')
+        where("createdBy", "==", user.uid)
       );
       
       const snap = await getDocs(q);
-      setRecords(snap.docs.map(d => ({ id: d.id, ...d.data() } as InsuranceRecord)));
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as InsuranceRecord));
+      
+      // ✅ Sort in code instead of Firebase
+      data.sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
+      
+      setRecords(data);
     } catch (err) {
       console.error('Error loading insurance records:', err);
-      showMessage('error', '❌ Insurance records load karvama error aavyo.');
+      showMessage('error', '❌ Failed to load insurance records.');
     } finally {
       setLoading(false);
     }
@@ -263,7 +266,7 @@ const InsurancePage = () => {
 
   useEffect(() => {
     loadRecords();
-  }, [user]); // ✅ user ને ડિપેન્ડન્સીમાં ઉમેર્યો
+  }, [user]);
 
   // ── Stats ───────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -317,12 +320,12 @@ const InsurancePage = () => {
     if (!file) return;
     const isImage = file.type.startsWith('image/');
     if (!isImage && file.type !== 'application/pdf') {
-      showMessage('error', '⚠️ Fakt photo ke PDF j upload kari shakay.');
+      showMessage('error', '⚠️ Only photos or PDFs can be uploaded.');
       e.target.value = '';
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      showMessage('error', '⚠️ File 5MB thi nani hovi joiye.');
+      showMessage('error', '⚠️ File must be smaller than 5MB.');
       e.target.value = '';
       return;
     }
@@ -420,19 +423,19 @@ const InsurancePage = () => {
     if (!user) return;
 
     if (!form.customerName.trim() || !form.vehicleNumber.trim() || !form.phone.trim()) {
-      showMessage('error', '⚠️ Name, phone ane car number jaruri che.');
+      showMessage('error', '⚠️ Name, phone and car number are required.');
       return;
     }
     if (!form.insuranceCompany.trim()) {
-      showMessage('error', '⚠️ Insurance company nu naam lakho.');
+      showMessage('error', '⚠️ Please enter the insurance company name.');
       return;
     }
     if (!form.startDate || !form.expiryDate) {
-      showMessage('error', '⚠️ Start date ane expiry date jaruri che.');
+      showMessage('error', '⚠️ Start date and expiry date are required.');
       return;
     }
     if (form.expiryDate < form.startDate) {
-      showMessage('error', '⚠️ Expiry date start date karta pehla na hoy.');
+      showMessage('error', '⚠️ Expiry date cannot be before start date.');
       return;
     }
 
@@ -475,14 +478,14 @@ const InsurancePage = () => {
 
       if (editingId) {
         await updateDoc(doc(db, 'insurance', editingId), payload);
-        showMessage('success', isRenewal ? '✅ Policy renew thayi!' : '✅ Insurance record update thayo!');
+        showMessage('success', isRenewal ? '✅ Policy renewed successfully!' : '✅ Insurance record updated!');
       } else {
         await addDoc(collection(db, 'insurance'), {
           ...payload,
           createdAt: new Date().toISOString(),
-          createdBy: user.uid, // ✅ ડેટા કોણે બનાવ્યો તે સેવ કરો
+          createdBy: user.uid, 
         });
-        showMessage('success', '✅ Insurance record add thayo!');
+        showMessage('success', '✅ Insurance record added successfully!');
       }
 
       if (existingPhoto && (photoFile || !keepExisting)) {
@@ -497,14 +500,14 @@ const InsurancePage = () => {
       loadRecords();
     } catch (err) {
       console.error('Error saving insurance:', err);
-      showMessage('error', '❌ Save karvama error aavyo.');
+      showMessage('error', '❌ Error saving record.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (r: InsuranceRecord) => {
-    if (!window.confirm(`"${r.vehicleNumber}" nu insurance record delete karvu che?`)) return;
+    if (!window.confirm(`Are you sure you want to delete the insurance record for "${r.vehicleNumber}"?`)) return;
     try {
       await deleteDoc(doc(db, 'insurance', r.id));
       if (r.photoPath) {
@@ -514,11 +517,11 @@ const InsurancePage = () => {
           console.warn('Photo delete failed:', delErr);
         }
       }
-      showMessage('success', '✅ Record delete thayo!');
+      showMessage('success', '✅ Record deleted successfully!');
       loadRecords();
     } catch (err) {
       console.error('Error deleting insurance:', err);
-      showMessage('error', '❌ Delete karvama error aavyo.');
+      showMessage('error', '❌ Error deleting record.');
     }
   };
 
@@ -927,13 +930,13 @@ const InsurancePage = () => {
                   ) : (
                     <label className="flex flex-col items-center justify-center gap-1 px-4 py-5 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition text-sm text-gray-500">
                       <span className="text-2xl">📷</span>
-                      <span>Photo / PDF select karo (max 5MB)</span>
+                      <span>Select Photo / PDF (max 5MB)</span>
                       <input type="file" accept="image/*,application/pdf" onChange={handlePhotoChange} className="hidden" />
                     </label>
                   )}
 
                   {isRenewal && existingPhoto && !photoFile && !keepExisting && (
-                    <p className="text-xs text-gray-400 mt-1">Navi policy no photo upload karo. Juno photo replace thai jashe.</p>
+                    <p className="text-xs text-gray-400 mt-1">Upload the new policy photo. The old photo will be replaced.</p>
                   )}
                 </div>
 

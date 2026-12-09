@@ -11,6 +11,7 @@ import {
   doc,
   query,
   orderBy,
+  where, // ✅ where ઉમેર્યું
 } from 'firebase/firestore';
 import MainLayout from '../components/layouts/MainLayout';
 
@@ -56,9 +57,7 @@ const addMonths = (isoDate: string, months: number) => {
   const d = new Date(isoDate + 'T00:00:00');
   const day = d.getDate();
   d.setMonth(d.getMonth() + months);
-  // Handle month overflow (e.g. 31 Aug + 6 months)
   if (d.getDate() < day) d.setDate(0);
-  // Certificate is valid up to the day before the same date
   d.setDate(d.getDate() - 1);
   return toISODate(d);
 };
@@ -139,9 +138,18 @@ const PucPage = () => {
 
   // ── Load records ────────────────────────────────────────────────
   const loadRecords = async () => {
+    if (!user) return; // ✅ યુઝર લોગિન નથી તો ડેટા લોડ ના કરો
+
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, 'puc'), orderBy('expiryDate', 'asc')));
+      // ✅ ફક્ત લોગિન થયેલા યુઝરનો ડેટા લાવવા માટે query બનાવી
+      const q = query(
+        collection(db, 'puc'),
+        where("createdBy", "==", user.uid), // ⬅️ અહીં ફિલ્ટર ઉમેર્યું
+        orderBy('expiryDate', 'asc')
+      );
+      
+      const snap = await getDocs(q);
       setRecords(snap.docs.map(d => ({ id: d.id, ...d.data() } as PucRecord)));
     } catch (err) {
       console.error('Error loading PUC records:', err);
@@ -153,7 +161,7 @@ const PucPage = () => {
 
   useEffect(() => {
     loadRecords();
-  }, []);
+  }, [user]); // ✅ user ને ડિપેન્ડન્સીમાં ઉમેર્યો
 
   // ── Stats ───────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -210,7 +218,6 @@ const PucPage = () => {
     setShowModal(true);
   };
 
-  // Renew = edit the same record with new dates starting today
   const openRenewModal = (r: PucRecord) => {
     const today = toISODate(new Date());
     setEditingId(r.id);
@@ -241,7 +248,6 @@ const PucPage = () => {
     const { name, value } = e.target;
     setForm(prev => {
       const next = { ...prev, [name]: value } as FormState;
-      // Auto-calculate expiry when issue date or validity changes
       if (name === 'issueDate' || name === 'validityMonths') {
         const issue = name === 'issueDate' ? value : prev.issueDate;
         const months = Number(name === 'validityMonths' ? value : prev.validityMonths);
@@ -254,6 +260,7 @@ const PucPage = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
 
     if (!form.customerName.trim() || !form.vehicleNumber.trim() || !form.phone.trim()) {
       showMessage('error', '⚠️ Name, phone ane vehicle number jaruri che.');
@@ -283,7 +290,7 @@ const PucPage = () => {
         amount: Number(form.amount) || 0,
         notes: form.notes.trim(),
         updatedAt: new Date().toISOString(),
-        updatedBy: user?.uid || '',
+        updatedBy: user.uid,
       };
 
       if (editingId) {
@@ -293,7 +300,7 @@ const PucPage = () => {
         await addDoc(collection(db, 'puc'), {
           ...payload,
           createdAt: new Date().toISOString(),
-          createdBy: user?.uid || '',
+          createdBy: user.uid, // ✅ ડેટા કોણે બનાવ્યો તે સેવ કરો
         });
         showMessage('success', '✅ PUC record add thayo!');
       }

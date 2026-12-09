@@ -11,6 +11,7 @@ import {
   doc,
   query,
   orderBy,
+  where, // ✅ where ઉમેર્યું
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import MainLayout from '../components/layouts/MainLayout';
@@ -48,21 +49,10 @@ type Filter = 'all' | 'expiring' | 'expired' | 'active';
 const FUEL_TYPES = ['CNG', 'Petrol', 'Diesel', 'Petrol + CNG', 'Electric'];
 const POLICY_TYPES = ['Comprehensive', 'Third Party', 'Own Damage'];
 
-// Aa fakt suggestions che (typing vakhte dropdown ma dekhase).
-// User potanu koi pan company nu naam jate lakhi shake che.
 const COMPANY_SUGGESTIONS = [
-  'HDFC ERGO',
-  'ICICI Lombard',
-  'Bajaj Allianz',
-  'Tata AIG',
-  'New India Assurance',
-  'United India',
-  'National Insurance',
-  'Oriental Insurance',
-  'Reliance General',
-  'SBI General',
-  'Digit',
-  'Acko',
+  'HDFC ERGO', 'ICICI Lombard', 'Bajaj Allianz', 'Tata AIG', 'New India Assurance',
+  'United India', 'National Insurance', 'Oriental Insurance', 'Reliance General',
+  'SBI General', 'Digit', 'Acko',
 ];
 
 const VALIDITY_OPTIONS = [
@@ -87,8 +77,8 @@ const addMonths = (isoDate: string, months: number) => {
   const d = new Date(isoDate + 'T00:00:00');
   const day = d.getDate();
   d.setMonth(d.getMonth() + months);
-  if (d.getDate() < day) d.setDate(0); // month overflow (e.g. 31 Aug)
-  d.setDate(d.getDate() - 1);          // valid up to the day before
+  if (d.getDate() < day) d.setDate(0);
+  d.setDate(d.getDate() - 1);
   return toISODate(d);
 };
 
@@ -113,8 +103,7 @@ const formatDate = (iso: string) => {
   return `${d}/${m}/${y}`;
 };
 
-const formatINR = (n: number) =>
-  n ? '₹' + n.toLocaleString('en-IN') : '-';
+const formatINR = (n: number) => n ? '₹' + n.toLocaleString('en-IN') : '-';
 
 const normalizePhone = (phone: string) => {
   const digits = phone.replace(/\D/g, '');
@@ -157,16 +146,10 @@ const POLICY_STYLES: { [key: string]: string } = {
 };
 
 // ============================
-// Page
-// ============================
-// ============================
-// Company combobox (type karo ke list mathi select karo)
+// Company Combobox
 // ============================
 const CompanyField = ({
-  value,
-  onChange,
-  options,
-  inputClass,
+  value, onChange, options, inputClass,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -176,7 +159,6 @@ const CompanyField = ({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  // Bahar click kare to dropdown band
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
@@ -200,46 +182,26 @@ const CompanyField = ({
       <input
         name="insuranceCompany"
         value={value}
-        onChange={e => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
+        onChange={e => { onChange(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onKeyDown={e => {
           if (e.key === 'Escape') setOpen(false);
-          if (e.key === 'Enter' && open) {
-            e.preventDefault();
-            setOpen(false);
-          }
+          if (e.key === 'Enter' && open) { e.preventDefault(); setOpen(false); }
         }}
         className={inputClass}
         placeholder="Company nu naam lakho ke select karo"
         autoComplete="off"
         required
       />
-
       {open && (matches.length > 0 || showCustom) && (
         <div className="absolute left-0 right-0 z-20 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto py-1">
           {showCustom && (
-            <button
-              type="button"
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => pick(value.trim())}
-              className="w-full text-left px-3 py-2 text-sm text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium border-b border-blue-100"
-            >
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => pick(value.trim())} className="w-full text-left px-3 py-2 text-sm text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium border-b border-blue-100">
               + Use "{value.trim()}"
             </button>
           )}
           {matches.map(o => (
-            <button
-              key={o}
-              type="button"
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => pick(o)}
-              className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex items-center justify-between ${
-                o.toLowerCase() === q ? 'text-blue-700 font-semibold bg-gray-50' : 'text-gray-800'
-              }`}
-            >
+            <button key={o} type="button" onMouseDown={e => e.preventDefault()} onClick={() => pick(o)} className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex items-center justify-between ${o.toLowerCase() === q ? 'text-blue-700 font-semibold bg-gray-50' : 'text-gray-800'}`}>
               <span>{o}</span>
               {o.toLowerCase() === q && <span className="text-blue-600">✓</span>}
             </button>
@@ -266,7 +228,6 @@ const InsurancePage = () => {
   const [form, setForm] = useState<FormState>(emptyForm());
   const [saving, setSaving] = useState(false);
 
-  // Photo / PDF state
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState('');
   const [existingPhoto, setExistingPhoto] = useState<{ url: string; path: string } | null>(null);
@@ -279,9 +240,18 @@ const InsurancePage = () => {
 
   // ── Load records ────────────────────────────────────────────────
   const loadRecords = async () => {
+    if (!user) return; // ✅ યુઝર લોગિન નથી તો ડેટા લોડ ના કરો
+
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, 'insurance'), orderBy('expiryDate', 'asc')));
+      // ✅ ફક્ત લોગિન થયેલા યુઝરનો ડેટા લાવવા માટે query બનાવી
+      const q = query(
+        collection(db, 'insurance'),
+        where("createdBy", "==", user.uid), // ⬅️ અહીં ફિલ્ટર ઉમેર્યું
+        orderBy('expiryDate', 'asc')
+      );
+      
+      const snap = await getDocs(q);
       setRecords(snap.docs.map(d => ({ id: d.id, ...d.data() } as InsuranceRecord)));
     } catch (err) {
       console.error('Error loading insurance records:', err);
@@ -293,7 +263,7 @@ const InsurancePage = () => {
 
   useEffect(() => {
     loadRecords();
-  }, []);
+  }, [user]); // ✅ user ને ડિપેન્ડન્સીમાં ઉમેર્યો
 
   // ── Stats ───────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -325,7 +295,6 @@ const InsurancePage = () => {
     });
   }, [records, search, filter]);
 
-  // Company suggestions = default list + jetla company user e pehla type kari che
   const companyOptions = useMemo(() => {
     const set = new Set<string>(COMPANY_SUGGESTIONS);
     records.forEach(r => {
@@ -404,8 +373,6 @@ const InsurancePage = () => {
     setShowModal(true);
   };
 
-  // Renew = same record, new policy dates. Starts the day after the old expiry
-  // if it hasn't expired yet (no gap in cover), otherwise starts today.
   const openRenewModal = (r: InsuranceRecord) => {
     const today = toISODate(new Date());
     let start = today;
@@ -423,7 +390,6 @@ const InsurancePage = () => {
       expiryDate: addMonths(start, 12),
       validityMonths: '12',
     });
-    // Navi policy hoy etle juno photo replace thase (keep = false)
     resetPhotoState(r, false);
     setShowModal(true);
   };
@@ -439,7 +405,6 @@ const InsurancePage = () => {
     const { name, value } = e.target;
     setForm(prev => {
       const next = { ...prev, [name]: value } as FormState;
-      // Auto-calculate expiry when start date or validity changes
       if (name === 'startDate' || name === 'validityMonths') {
         const start = name === 'startDate' ? value : prev.startDate;
         const months = Number(name === 'validityMonths' ? value : prev.validityMonths);
@@ -452,6 +417,7 @@ const InsurancePage = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
 
     if (!form.customerName.trim() || !form.vehicleNumber.trim() || !form.phone.trim()) {
       showMessage('error', '⚠️ Name, phone ane car number jaruri che.');
@@ -472,7 +438,6 @@ const InsurancePage = () => {
 
     setSaving(true);
     try {
-      // ── Photo upload ──
       let photoUrl = '';
       let photoPath = '';
       if (keepExisting && existingPhoto && !photoFile) {
@@ -505,7 +470,7 @@ const InsurancePage = () => {
         photoUrl,
         photoPath,
         updatedAt: new Date().toISOString(),
-        updatedBy: user?.uid || '',
+        updatedBy: user.uid,
       };
 
       if (editingId) {
@@ -515,12 +480,11 @@ const InsurancePage = () => {
         await addDoc(collection(db, 'insurance'), {
           ...payload,
           createdAt: new Date().toISOString(),
-          createdBy: user?.uid || '',
+          createdBy: user.uid, // ✅ ડેટા કોણે બનાવ્યો તે સેવ કરો
         });
         showMessage('success', '✅ Insurance record add thayo!');
       }
 
-      // Juno photo replace/remove thayo hoy to Storage mathi delete karo
       if (existingPhoto && (photoFile || !keepExisting)) {
         try {
           await deleteObject(ref(storage, existingPhoto.path));
@@ -740,12 +704,7 @@ const InsurancePage = () => {
                               </span>
                               {r.policyNumber && <span className="text-xs text-gray-500">{r.policyNumber}</span>}
                               {r.photoUrl && (
-                                <a
-                                  href={r.photoUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-xs text-blue-600 hover:underline font-semibold"
-                                >
+                                <a href={r.photoUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline font-semibold">
                                   📎 View
                                 </a>
                               )}
@@ -765,28 +724,16 @@ const InsurancePage = () => {
                           </td>
                           <td className="px-5 py-4">
                             <div className="flex flex-wrap gap-1.5">
-                              <button
-                                onClick={() => sendReminder(r)}
-                                className="px-2.5 py-1.5 text-xs bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition font-semibold"
-                              >
+                              <button onClick={() => sendReminder(r)} className="px-2.5 py-1.5 text-xs bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition font-semibold">
                                 WhatsApp
                               </button>
-                              <button
-                                onClick={() => openRenewModal(r)}
-                                className="px-2.5 py-1.5 text-xs bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition font-semibold"
-                              >
+                              <button onClick={() => openRenewModal(r)} className="px-2.5 py-1.5 text-xs bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition font-semibold">
                                 Renew
                               </button>
-                              <button
-                                onClick={() => openEditModal(r)}
-                                className="px-2.5 py-1.5 text-xs bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition font-semibold"
-                              >
+                              <button onClick={() => openEditModal(r)} className="px-2.5 py-1.5 text-xs bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition font-semibold">
                                 Edit
                               </button>
-                              <button
-                                onClick={() => handleDelete(r)}
-                                className="px-2.5 py-1.5 text-xs bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition font-semibold"
-                              >
+                              <button onClick={() => handleDelete(r)} className="px-2.5 py-1.5 text-xs bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition font-semibold">
                                 Delete
                               </button>
                             </div>
@@ -837,12 +784,7 @@ const InsurancePage = () => {
                       </div>
 
                       {r.photoUrl && (
-                        <a
-                          href={r.photoUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 inline-block text-xs text-blue-600 font-semibold"
-                        >
+                        <a href={r.photoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-blue-600 font-semibold">
                           📎 View policy {isPdfPath(r.photoPath) ? 'PDF' : 'photo'}
                         </a>
                       )}
@@ -866,14 +808,8 @@ const InsurancePage = () => {
           Add / Edit / Renew Modal
       ============================ */}
       {showModal && (
-        <div
-          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-          onClick={closeModal}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={closeModal}>
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl" onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div className="px-6 py-4 border-b flex items-start justify-between">
               <div>
@@ -881,9 +817,7 @@ const InsurancePage = () => {
                   {isRenewal ? 'Renew Policy' : editingId ? 'Edit Policy' : 'Add Policy'}
                 </h2>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {isRenewal
-                    ? `New policy for ${form.vehicleNumber}`
-                    : 'Expiry date is calculated from start date and validity'}
+                  {isRenewal ? `New policy for ${form.vehicleNumber}` : 'Expiry date is calculated from start date and validity'}
                 </p>
               </div>
               <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
@@ -915,8 +849,6 @@ const InsurancePage = () => {
                       {FUEL_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
                   </div>
-
-                  {/* Insurance Company: jate type karo ke list mathi select karo */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Insurance Company <span className="text-red-500">*</span></label>
                     <CompanyField
@@ -926,7 +858,6 @@ const InsurancePage = () => {
                       inputClass={inputClass}
                     />
                   </div>
-
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Policy Number</label>
                     <input name="policyNumber" value={form.policyNumber} onChange={handleChange} className={inputClass} placeholder="Policy number" />
@@ -989,11 +920,7 @@ const InsurancePage = () => {
                       <div className="flex-1 min-w-0 text-sm text-gray-700 truncate">
                         {photoFile ? photoFile.name : 'Saved policy file (click to open)'}
                       </div>
-                      <button
-                        type="button"
-                        onClick={removePhoto}
-                        className="text-xs px-2.5 py-1.5 bg-red-100 text-red-700 rounded-lg font-semibold"
-                      >
+                      <button type="button" onClick={removePhoto} className="text-xs px-2.5 py-1.5 bg-red-100 text-red-700 rounded-lg font-semibold">
                         Remove
                       </button>
                     </div>
@@ -1018,19 +945,10 @@ const InsurancePage = () => {
 
               {/* Footer */}
               <div className="px-6 py-4 border-t bg-gray-50 rounded-b-2xl flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  disabled={saving}
-                  className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 transition text-sm"
-                >
+                <button type="button" onClick={closeModal} disabled={saving} className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 transition text-sm">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm font-semibold disabled:opacity-60"
-                >
+                <button type="submit" disabled={saving} className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm font-semibold disabled:opacity-60">
                   {saving ? 'Saving...' : isRenewal ? 'Save Renewal' : editingId ? 'Update' : 'Save'}
                 </button>
               </div>

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useUnifiedData } from "../../contexts/UnifiedDataContext";
+import { useAuth } from "../../contexts/AuthContext";
 import { COLLECTIONS } from "../../types";
 import { formatDate } from "../../lib/utils";
 import { db } from "../../lib/firebase";
-import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
+import { collection, getDocs, doc, updateDoc, query, where } from "firebase/firestore";
 import Card from "../common/Card";
 import Button from "../common/Button";
 
@@ -67,6 +68,7 @@ const WhatsAppIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 // Component
 // ============================================================
 const AdminDashboard: React.FC = () => {
+  const { user } = useAuth();
   const { reminders, stats, meta, updateItem, loading, refreshData } = useUnifiedData();
 
   const [filterDays, setFilterDays] = useState<number>(30);
@@ -83,12 +85,14 @@ const AdminDashboard: React.FC = () => {
   // ── Track if we opened WhatsApp (to refresh when we come back) ──
   const pendingWhatsAppRefresh = useRef<boolean>(false);
 
-  // ── Load insurance + PUC records ────────────────────────────────
+  // ── Load only the logged-in user's insurance + PUC records ──────
   const loadExtraRecords = async () => {
+    if (!user) return;
+
     try {
       const [insSnap, pucSnap] = await Promise.all([
-        getDocs(collection(db, "insurance")),
-        getDocs(collection(db, "puc")),
+        getDocs(query(collection(db, "insurance"), where("createdBy", "==", user.uid))),
+        getDocs(query(collection(db, "puc"), where("createdBy", "==", user.uid))),
       ]);
       setInsuranceRecords(insSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setPucRecords(pucSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -121,7 +125,7 @@ const AdminDashboard: React.FC = () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.uid]);
 
   // ── Build the combined reminder list ────────────────────────────
   const allReminders: CombinedReminder[] = useMemo(() => {

@@ -62,6 +62,37 @@ const initialUnifiedData: UnifiedData = {
   }
 };
 
+// ==================== CUSTOMER PRODUCTS ====================
+// Sales માંથી assign થયેલા + Service માં વપરાયેલા products (duplicate વગર)
+const buildCustomerProducts = (
+  customerId: string,
+  assignments: any[],
+  services: any[],
+  products: any[]
+): any[] => {
+  const list = assignments.filter(a => a.customer_id === customerId);
+
+  services
+    .filter(s => s.customer_id === customerId && s.product_id)
+    .forEach(s => {
+      if (list.some(item => item.product_id === s.product_id)) return;
+
+      const product = products.find(p => p.id === s.product_id);
+      if (!product) return;
+
+      list.push({
+        id: `service-${s.id}`,
+        customer_id: customerId,
+        product_id: s.product_id,
+        product_name: product.product_name,
+        product_purchase_date: '',
+        warranty_expiry_date: ''
+      });
+    });
+
+  return list;
+};
+
 // ==================== CONTEXT ====================
 const UnifiedDataContext = createContext<UnifiedDataContextValue | undefined>(undefined);
 
@@ -79,16 +110,22 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
   // ==================== PROCESS RAW DATA INTO VIEWS ====================
   const processData = useCallback((rawData: RawData): UnifiedData => {
     // Create customers view
-    const customersView = rawData.customers.map(customer => ({
-      ...customer,
-      products: [],
-      services: [],
-      logs: [],
-      total_products: 0,
-      total_services: 0,
-      total_logs: 0,
-      full_name: `${customer.first_name} ${customer.last_name}`
-    }));
+    const customersView = rawData.customers.map(customer => {
+      const customerProducts = buildCustomerProducts(customer.id, rawData.mappings, rawData.services, rawData.products);
+      const customerServices = rawData.services.filter(s => s.customer_id === customer.id);
+      const customerLogs = rawData.logs.filter(l => l.customer_id === customer.id);
+
+      return {
+        ...customer,
+        products: customerProducts as any,
+        services: customerServices as any,
+        logs: customerLogs as any,
+        total_products: customerProducts.length,
+        total_services: customerServices.length,
+        total_logs: customerLogs.length,
+        full_name: `${customer.first_name} ${customer.last_name}`
+      };
+    });
     
     // Create products view
     const productsView = rawData.products.map(product => ({
@@ -208,6 +245,9 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       console.log('⏳ User not logged in, skipping data fetch...');
       return;
     }
+
+    // દરેક યુઝરનો અલગ cache
+    const cacheKey = `unified_data_cache_${user.uid}`;
     
     try {
       setLoading(true);
@@ -269,7 +309,7 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       setUnifiedData(newUnifiedData);
       
       // Cache data
-      localStorage.setItem('unified_data_cache', JSON.stringify({
+      localStorage.setItem(cacheKey, JSON.stringify({
         data: newUnifiedData,
         timestamp: Date.now(),
         version: '2.0'
@@ -283,7 +323,7 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       
       // Try to load from cache
       try {
-        const cached = localStorage.getItem('unified_data_cache');
+        const cached = localStorage.getItem(cacheKey);
         if (cached) {
           const parsed = JSON.parse(cached);
           setUnifiedData(parsed.data);
@@ -296,6 +336,12 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
       setLoading(false);
     }
   }, [user, processData]); // ✅ `loading` ને ડિપેન્ડન્સીમાંથી કાઢી નાખ્યું (લૂપ ફિક્સ કરવા)
+
+  // ==================== CLEAR OLD DATA WHEN USER CHANGES ====================
+  useEffect(() => {
+    setUnifiedData(initialUnifiedData);
+    localStorage.removeItem('unified_data_cache'); // જૂનો shared cache
+  }, [user?.uid]);
 
   // ==================== LOAD ON MOUNT AND REFRESH TRIGGER ====================
   useEffect(() => {
@@ -383,9 +429,9 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
 
   // ==================== CLEAR CACHE ====================
   const clearCache = useCallback(() => {
-    localStorage.removeItem('unified_data_cache');
+    localStorage.removeItem(`unified_data_cache_${user?.uid}`);
     setRefreshTrigger(prev => prev + 1);
-  }, []);
+  }, [user]);
 
   // ==================== CONTEXT VALUE ====================
   const value: UnifiedDataContextValue = {
@@ -410,7 +456,12 @@ const UnifiedDataProvider: React.FC<UnifiedDataProviderProps> = ({ children }) =
     findAssignment: (id) => unifiedData.views.assignments.find(a => a.id === id),
     findService: (id) => unifiedData.views.serviceHistory.find(s => s.id === id),
     getCustomerProducts: (customerId) => 
-      unifiedData.views.assignments.filter(a => a.customer_id === customerId),
+      buildCustomerProducts(
+        customerId,
+        unifiedData.views.assignments,
+        unifiedData.views.serviceHistory,
+        unifiedData.views.products
+      ),
     getCustomerServices: (customerId) => 
       unifiedData.views.serviceHistory.filter(s => s.customer_id === customerId),
     getCustomerLogs: (customerId) => 

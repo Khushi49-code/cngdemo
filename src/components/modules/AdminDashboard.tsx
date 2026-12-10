@@ -209,7 +209,7 @@ const AdminDashboard: React.FC = () => {
 કૃપા કરીને સમયસર ઇન્સ્યોરન્સ રીન્યુ કરાવો, જેથી તમારું વાહન સુરક્ષિત રહે.
 
 આભાર,
-Sai Motors`;
+Mayur Patel`;
     }
 
     if (item.type === "puc") {
@@ -220,7 +220,7 @@ Sai Motors`;
 દંડથી બચવા માટે કૃપા કરીને સમયસર PUC રીન્યુ કરાવો.
 
 આભાર,
-Sai Motors`;
+Mayur Patel`;
     }
 
     return `પ્રિય ${item.customer_name},
@@ -302,8 +302,7 @@ Sai Motors`;
     setTypeFilter(type);
     setCurrentPage(1);
   };
-
-  // ✅ Loading Skeleton
+               
   if (loading) {
     return (
       <div className="space-y-6 px-4 md:px-0">
@@ -668,7 +667,7 @@ Sai Motors`;
                 >
                   {/* Header: Customer + Days Badge */}
                   <div className="flex justify-between items-start gap-2 mb-3">
-                    <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0">
                       <div className="text-sm font-bold text-gray-900 truncate">
                         {reminder.customer_name}
                       </div>
@@ -679,7 +678,7 @@ Sai Motors`;
                     <span
                       className={`px-2 py-1 text-xs rounded-full font-bold flex-shrink-0 ${daysBadgeClass(reminder.days_until_expiry)}`}
                     >
-                      {daysLabel(reminder.days_until_expiry, true)}
+                       {daysLabel(reminder.days_until_expiry, true)}
                     </span>
                   </div>
 
@@ -802,4 +801,4 @@ Sai Motors`;
   );
 };
 
-export default AdminDashboard;
+export default AdminDashboard; 
